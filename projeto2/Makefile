@@ -4,9 +4,9 @@ CPPFLAGS += -D_POSIX_C_SOURCE=200809L -D_FILE_OFFSET_BITS=64
 CPPFLAGS += -Isrc -Isrc/arvores -Isrc/leitores
 
 # As implementações das árvores entram aqui conforme forem adaptadas.
-FONTES = src/item.c src/leitores/leitor.c
-HEADERS = src/item.h src/arvores/arvore.h src/leitores/leitor.h
-TESTES = testes/test_item testes/test_leitor
+FONTES = src/item.c src/leitores/leitor.c src/arvores/abb.c src/arvores/arvore.c
+HEADERS = src/item.h src/arvores/arvore.h src/leitores/leitor.h src/arvores/abb.h
+TESTES = testes/test_item testes/test_leitor testes/test_abb
 
 .PHONY: all test test-bases clean
 all: trabalho
@@ -20,9 +20,11 @@ $(TESTES): %: %.c $(FONTES) $(HEADERS)
 test: $(TESTES)
 	./testes/test_item
 	./testes/test_leitor
+	./testes/test_abb
 
-test-bases: testes/test_leitor
+test-bases: testes/test_leitor testes/test_abb
 	./testes/test_leitor --bases
+	./testes/test_abb --bases
 
 clean:
 	$(RM) trabalho $(TESTES)
