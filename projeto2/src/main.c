@@ -1,4 +1,5 @@
-#include "leitor.h"
+#include "busca.h"
+#include <unistd.h>
 
 #include <errno.h>
 #include <inttypes.h>
@@ -7,17 +8,17 @@
 #include <time.h>
 
 typedef struct {
-    const char *base, *arquivo, *coluna;
+    const char *base, *arquivo, *coluna, *indice, *consulta, *saida;
     uint64_t limite;
 } Opcoes;
 
 /* A ajuda deixa claro o que acontece com o índice ao sair. */
 static void ajuda(FILE *saida) {
-    fputs("Etapa 3: constrói a ABB em memória e a libera ao terminar.\n"
-          "./trabalho --mode index --reader nasa|ancine --input arquivo.csv "
-          "--tree abb --key coluna [--limit N]\n"
-          "Sem limite ou com --limit 0, lê todos os registros.\n"
-          "--index e --mode search estarão disponíveis na etapa 4.\n", saida);
+    fputs("./trabalho --mode index --reader nasa|ancine --input base.csv "
+          "--tree abb --key coluna [--index arvore.idx] [--limit N]\n"
+          "./trabalho --mode search --reader nasa|ancine --input base.csv "
+          "--index arvore.idx --query consultas.txt --output resultado.csv\n"
+          "Sem --index na construção, a árvore fica só em memória.\n", saida);
 }
 
 /* As opções podem vir em qualquer ordem. Rejeitamos repetições para
@@ -33,6 +34,9 @@ static bool ler_opcoes(int argc, char **argv, Opcoes *op) {
         else if (strcmp(nome, "--input") == 0) campo = &op->arquivo;
         else if (strcmp(nome, "--key") == 0) campo = &op->coluna;
         else if (strcmp(nome, "--limit") == 0) campo = &limite;
+        else if (strcmp(nome, "--index") == 0) campo = &op->indice;
+        else if (strcmp(nome, "--query") == 0) campo = &op->consulta;
+        else if (strcmp(nome, "--output") == 0) campo = &op->saida;
         else return false;
         if (*campo || i + 1 >= argc || !*argv[i + 1]) return false;
         *campo = argv[i + 1];
@@ -45,7 +49,11 @@ static bool ler_opcoes(int argc, char **argv, Opcoes *op) {
         if (errno || valor > UINT64_MAX) return false;
         op->limite = (uint64_t)valor;
     }
-    return modo && strcmp(modo, "index") == 0 &&
+    if (modo && strcmp(modo, "search") == 0) {
+        return op->base && op->arquivo && op->indice && op->consulta &&
+               op->saida && !tipo && !op->coluna && !limite;
+    }
+    return !op->saida && !op->consulta && modo && strcmp(modo, "index") == 0 &&
            tipo && strcmp(tipo, "abb") == 0 &&
            op->base && op->arquivo && op->coluna;
 }
@@ -72,36 +80,122 @@ static bool construir(LEITOR *leitor, ARVORE *arvore, uint64_t limite,
     return true;
 }
 
-/* BUILD_MS cobre a leitura dos registros e as inserções. O relógio
- * monotônico evita que ajustes no horário do sistema alterem a medida. */
-static bool indexar(const Opcoes *op) {
-    LEITOR *leitor = leitor_abrir(op->base, op->arquivo, op->coluna);
-    if (!leitor) {
-        fputs("Confira a base, o caminho do arquivo e o nome da coluna.\n", stderr);
+/* Dois caminhos diferentes podem apontar para o mesmo arquivo.
+ * Conferimos a identidade para proteger as entradas da execução. */
+static bool mesmo_arquivo(const struct stat *destino, const char *entrada) {
+    struct stat s;
+    return stat(entrada, &s) != 0 ||
+           (s.st_dev == destino->st_dev && s.st_ino == destino->st_ino);
+}
+
+/* O temporário fica junto ao destino. Só trocamos o arquivo antigo
+ * pela versão completa depois que a escrita e o fechamento dão certo. */
+static bool publicar(const Opcoes *op, Indice *idx, FILE *consulta, MedidasBusca *m) {
+    const char *destino = consulta ? op->saida : op->indice;
+    struct stat s;
+    if (lstat(destino, &s) == 0) {
+        if (!S_ISREG(s.st_mode) || mesmo_arquivo(&s, op->arquivo)) return false;
+        if (consulta && (mesmo_arquivo(&s, op->indice) ||
+                         mesmo_arquivo(&s, op->consulta))) return false;
+    } else if (errno != ENOENT) return false;
+
+    char *tmp = malloc(strlen(destino) + sizeof ".XXXXXX");
+    if (!tmp) return false;
+    strcpy(tmp, destino);
+    strcat(tmp, ".XXXXXX");
+    int fd = mkstemp(tmp);
+    if (fd < 0) {
+        free(tmp);
         return false;
     }
-    ARVORE *arvore = arvore_criar(ARVORE_ABB, leitor_comparador(leitor));
-    struct timespec inicio, fim;
+    FILE *arquivo = fdopen(fd, "wb");
+    bool ok = false;
+    if (arquivo) {
+        ok = consulta ? buscar(idx, consulta, arquivo, m)
+                      : indice_salvar(arquivo, op->base, idx);
+        double inicio = agora_ms();
+        if (fclose(arquivo) != 0) ok = false;
+        if (m) m->escrita += agora_ms() - inicio;
+        ok = ok && indice_atual(idx) && rename(tmp, destino) == 0;
+    } else {
+        close(fd);
+    }
+    if (!ok) remove(tmp);
+    free(tmp);
+    return ok;
+}
+
+/* Medimos a construção antes de abrir o arquivo de índice. Assim
+ * o custo de gravar em disco aparece separado do custo da ABB. */
+static bool indexar(const Opcoes *op) {
+    Indice idx = {0};
+    if (stat(op->arquivo, &idx.original) != 0) {
+        perror(op->arquivo);
+        return false;
+    }
+    idx.coluna = strdup(op->coluna);
+    idx.leitor = leitor_abrir(op->base, op->arquivo, op->coluna);
+    idx.arvore = arvore_criar(ARVORE_ABB, leitor_comparador(idx.leitor));
     uint64_t lidos = 0;
     ArvoreMetricas m;
-    bool ok = arvore && clock_gettime(CLOCK_MONOTONIC, &inicio) == 0 &&
-              construir(leitor, arvore, op->limite, &lidos) &&
-              clock_gettime(CLOCK_MONOTONIC, &fim) == 0 &&
-              arvore_metricas(arvore, &m);
-    arvore_apagar(&arvore);
-    leitor_fechar(&leitor);
-    if (!ok) return false;
-
-    double ms = (fim.tv_sec - inicio.tv_sec) * 1000.0 +
-                (fim.tv_nsec - inicio.tv_nsec) / 1e6;
+    double inicio = agora_ms();
+    bool ok = idx.coluna && idx.arvore &&
+              indice_atual(&idx) &&
+              construir(idx.leitor, idx.arvore, op->limite, &lidos) &&
+              arvore_metricas(idx.arvore, &m);
+    double construida = agora_ms();
+    if (ok && op->indice) ok = publicar(op, &idx, NULL, NULL);
+    double salvar = op->indice ? agora_ms() - construida : 0;
+    indice_fechar(&idx);
+    if (!ok) {
+        fputs("Falha na indexação. Confira a base, a coluna e o destino.\n", stderr);
+        return false;
+    }
     printf("STATUS=OK\nTREE=abb\nKEY=%s\n", op->coluna);
     printf("INPUT_RECORDS=%" PRIu64 "\nINDEXED_RECORDS=%" PRIu64 "\n",
            lidos, m.registros_indexados);
     printf("DISTINCT_KEYS=%" PRIu64 "\nTREE_HEIGHT=%" PRId64 "\n",
            m.chaves_distintas, m.altura);
     printf("INSERT_COMPARISONS=%" PRIu64 "\n", m.comparacoes_insercao);
-    printf("ROTATIONS=%" PRIu64 "\nRECOLORS=%" PRIu64 "\nBUILD_MS=%.3f\n",
-           m.rotacoes, m.alteracoes_cor, ms);
+    printf("ROTATIONS=%" PRIu64 "\nRECOLORS=%" PRIu64 "\n",
+           m.rotacoes, m.alteracoes_cor);
+    printf("BUILD_MS=%.6f\nSAVE_INDEX_MS=%.6f\n", construida - inicio, salvar);
+    return true;
+}
+
+/* Primeiro validamos o índice. Só então abrimos as consultas e
+ * recuperamos os registros encontrados. O total inclui a ordenação. */
+static bool pesquisar(const Opcoes *op) {
+    double inicio = agora_ms();
+    Indice idx = {0};
+    FILE *arquivo = fopen(op->indice, "rb");
+    bool ok = arquivo && indice_carregar(arquivo, op->base, op->arquivo, &idx);
+    if (arquivo) fclose(arquivo);
+    if (!ok) {
+        fputs("Índice ilegível, danificado ou incompatível com a base.\n", stderr);
+        indice_fechar(&idx);
+        return false;
+    }
+    double carregado = agora_ms();
+    MedidasBusca m = {0};
+    ArvoreMetricas medidas;
+    FILE *consulta = fopen(op->consulta, "rb");
+    ok = consulta && publicar(op, &idx, consulta, &m) &&
+         arvore_metricas(idx.arvore, &medidas);
+    if (consulta) fclose(consulta);
+    indice_fechar(&idx);
+    if (!ok) {
+        fputs("Falha na busca. Confira as consultas, a coluna e a saída.\n", stderr);
+        return false;
+    }
+    double total = agora_ms() - inicio;
+    printf("STATUS=OK\nINDEX_COUNT=1\nQUERY_KEYS=%" PRIu64 "\n", m.consultas);
+    printf("SEARCH_COMPARISONS=%" PRIu64 "\n", medidas.comparacoes_busca);
+    printf("MATCHED_OFFSETS=%" PRIu64 "\nOUTPUT_RECORDS=%" PRIu64 "\n",
+           m.registros, m.registros);
+    printf("LOAD_INDEX_MS=%.6f\nSEARCH_MS=%.6f\nFETCH_MS=%.6f\n"
+           "WRITE_MS=%.6f\nTOTAL_MS=%.6f\n",
+           carregado - inicio, m.busca, m.leitura, m.escrita, total);
     return true;
 }
 
@@ -115,7 +209,7 @@ int main(int argc, char **argv) {
     Opcoes op = {0};
     if (!ler_opcoes(argc, argv, &op)) {
         ajuda(stderr);
-    } else if (indexar(&op)) {
+    } else if (op.consulta ? pesquisar(&op) : indexar(&op)) {
         return EXIT_SUCCESS;
     }
     puts("STATUS=ERROR");
