@@ -43,3 +43,13 @@ void arvore_apagar(ARVORE **arvore) {
     free(*arvore);
     *arvore = NULL;
 }
+
+/* O TAD conhece os filhos e sabe como preservar a forma da árvore. */
+bool arvore_salvar(const ARVORE *a, Fluxo *f) {
+    return abb_salvar(a->abb, f);
+}
+
+/* Recebe uma árvore recém-criada com o comparador da coluna. */
+bool arvore_restaurar(ARVORE *a, Fluxo *f, uint64_t tamanho) {
+    return abb_restaurar(a->abb, f, tamanho);
+}

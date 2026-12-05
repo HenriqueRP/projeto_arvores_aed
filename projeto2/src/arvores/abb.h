@@ -17,4 +17,7 @@ uint64_t abb_tamanho(const ABB *abb);
 bool abb_em_ordem(const ABB *abb, ABBVisitar visitar, void *contexto);
 void abb_apagar(ABB **abb);
 
+#include "formato.h"
+bool abb_salvar(const ABB *abb, Fluxo *f);
+bool abb_restaurar(ABB *abb, Fluxo *f, uint64_t tamanho_csv);
 #endif

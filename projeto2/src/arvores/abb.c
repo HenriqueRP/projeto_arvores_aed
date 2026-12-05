@@ -136,3 +136,98 @@ void abb_apagar(ABB **abb) {
     free(*abb);
     *abb = NULL;
 }
+
+/* O arquivo segue a ordem raiz, esquerda, direita. Cada posição
+ * recebe 0 (vazia) ou 1 (nó). Esses marcadores preservam até o lado
+ * de um filho único. O segundo número reserva os dados de balanceamento. */
+static bool gravar_no(Fluxo *f, const NO *no) {
+    if (!no) return escrever_numero(f, 0);
+    size_t n = item_quantidade_offsets(no->item);
+    if (!escrever_numero(f, 1) || !escrever_numero(f, 0) ||
+        !escrever_texto(f, item_chave(no->item)) ||
+        !escrever_numero(f, n)) return false;
+    for (size_t i = 0; i < n; i++) {
+        uint64_t pos;
+        if (!item_offset(no->item, i, &pos) || !escrever_numero(f, pos))
+            return false;
+    }
+    return true;
+}
+
+/* Quando terminamos um ramo, subimos até encontrar um lado direito
+ * pendente. A mesma caminhada orienta a gravação e a leitura. */
+static NO **proximo_ramo(NO **ramo, NO **pai, int64_t *nivel) {
+    if (*ramo) {
+        *pai = *ramo;
+        (*nivel)++;
+        return &(*pai)->esq;
+    }
+    while (*pai) {
+        if (ramo == &(*pai)->esq) return &(*pai)->dir;
+        NO *filho = *pai;
+        *pai = filho->pai;
+        (*nivel)--;
+        if (*pai) ramo = (*pai)->esq == filho ? &(*pai)->esq : &(*pai)->dir;
+    }
+    return NULL;
+}
+
+/* A raiz local permite percorrer a árvore sem alterar suas ligações. */
+bool abb_salvar(const ABB *abb, Fluxo *f) {
+    NO *raiz = abb->raiz, *pai = NULL;
+    int64_t nivel = 0;
+    for (NO **ramo = &raiz; ramo; ramo = proximo_ramo(ramo, &pai, &nivel)) {
+        if (!gravar_no(f, *ramo)) return false;
+    }
+    return true;
+}
+
+/* O CSV foi lido em ordem. Para a mesma chave, cada posição deve
+ * avançar e continuar dentro do arquivo. */
+static ITEM *ler_item(Fluxo *f, uint64_t tamanho) {
+    uint64_t n, anterior = 0;
+    char *chave = ler_texto(f);
+    ITEM *item = NULL;
+    if (chave && ler_numero(f, &n) && n <= tamanho) {
+        for (uint64_t i = 0; i < n; i++) {
+            uint64_t pos;
+            if (!ler_numero(f, &pos) || pos <= anterior || pos >= tamanho) {
+                item_apagar(&item);
+                break;
+            }
+            if (!i) item = item_criar(chave, pos);
+            else if (!item_adicionar_offset(item, pos)) item_apagar(&item);
+            if (!item) break;
+            anterior = pos;
+        }
+    }
+    free(chave);
+    return item;
+}
+
+/* Ligamos cada nó diretamente na posição indicada pelo arquivo.
+ * Em caso de erro o chamador descarta a árvore parcial com abb_apagar. */
+bool abb_restaurar(ABB *abb, Fluxo *f, uint64_t tamanho_csv) {
+    if (abb->raiz) return false;
+    NO *pai = NULL;
+    int64_t nivel = 0;
+    NO **ramo = &abb->raiz;
+    while (ramo) {
+        uint64_t presente, reservado;
+        if (!ler_numero(f, &presente) || presente > 1) return false;
+        if (presente) {
+            if (!ler_numero(f, &reservado) || reservado) return false;
+            NO *no = calloc(1, sizeof *no);
+            if (!no) return false;
+            *ramo = no;
+            no->pai = pai;
+            no->item = ler_item(f, tamanho_csv);
+            if (!no->item) return false;
+            abb->medidas.chaves_distintas++;
+            abb->medidas.registros_indexados += item_quantidade_offsets(no->item);
+            if (nivel > abb->medidas.altura) abb->medidas.altura = nivel;
+        }
+        ramo = proximo_ramo(ramo, &pai, &nivel);
+    }
+    return true;
+}

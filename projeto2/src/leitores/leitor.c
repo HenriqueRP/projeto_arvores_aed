@@ -168,3 +168,8 @@ void leitor_fechar(LEITOR **leitor) {
     free(*leitor);
     *leitor = NULL;
 }
+
+/* Consultamos o arquivo aberto, mesmo que seu caminho tenha mudado. */
+bool leitor_identificar(const LEITOR *leitor, struct stat *dados) {
+    return fstat(fileno(leitor->arquivo), dados) == 0;
+}

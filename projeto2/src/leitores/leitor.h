@@ -28,4 +28,6 @@ bool leitor_recuperar(LEITOR *leitor, uint64_t offset, const char **linha);
 /* Fecha o arquivo, libera os buffers e zera o ponteiro do chamador. */
 void leitor_fechar(LEITOR **leitor);
 
+#include <sys/stat.h>
+bool leitor_identificar(const LEITOR *leitor, struct stat *dados);
 #endif

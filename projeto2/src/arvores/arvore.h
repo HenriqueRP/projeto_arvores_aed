@@ -42,4 +42,7 @@ bool arvore_metricas(const ARVORE *arvore, ArvoreMetricas *destino);
 /* Libera nós e itens e deixa o ponteiro do chamador nulo. */
 void arvore_apagar(ARVORE **arvore);
 
+#include "formato.h"
+bool arvore_salvar(const ARVORE *a, Fluxo *f);
+bool arvore_restaurar(ARVORE *a, Fluxo *f, uint64_t tamanho);
 #endif
