@@ -1,0 +1,6 @@
+Na pasta projeto2, execute os comandos abaixo.
+
+make
+./trabalho --mode index --reader ancine --input dados/ancine.csv --tree abb --key ANO_PRODUCAO_INICIAL --index ancine.idx --limit 0
+./trabalho --mode search --reader ancine --input dados/ancine.csv --index ancine.idx --query exemplos/ancine/anos.txt --output ancine.csv
+cmp ancine.csv exemplos/ancine/esperado.csv

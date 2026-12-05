@@ -1,0 +1,6 @@
+Na pasta projeto2, execute os comandos abaixo.
+
+make
+./trabalho --mode index --reader nasa --input dados/asteroids.csv --tree abb --key year --index nasa.idx --limit 0
+./trabalho --mode search --reader nasa --input dados/asteroids.csv --index nasa.idx --query exemplos/nasa/anos.txt --output nasa.csv
+cmp nasa.csv exemplos/nasa/esperado.csv
