@@ -6,7 +6,7 @@
  * comandos ainda indisponíveis para evitar anunciar uma busca fictícia. */
 int main(int argc, char **argv) {
     if (argc == 1 || (argc == 2 && strcmp(argv[1], "--help") == 0)) {
-        puts("Projeto 2 - Etapa 1. Execute make test para verificar o ITEM.");
+        puts("Projeto 2 - Etapa 2. Execute make test para verificar o ITEM e os leitores.");
         return EXIT_SUCCESS;
     }
 

@@ -1,18 +1,28 @@
 CC = gcc
 CFLAGS = -std=c11 -O2 -Wall -Wextra -Wpedantic
+CPPFLAGS += -D_POSIX_C_SOURCE=200809L -D_FILE_OFFSET_BITS=64
+CPPFLAGS += -Isrc -Isrc/arvores -Isrc/leitores
 
-.PHONY: all test clean
+# As implementações das árvores entram aqui conforme forem adaptadas.
+FONTES = src/item.c src/leitores/leitor.c
+HEADERS = src/item.h src/arvores/arvore.h src/leitores/leitor.h
+TESTES = testes/test_item testes/test_leitor
+
+.PHONY: all test test-bases clean
 all: trabalho
 
-# Os TADs originais entram na compilação conforme forem adaptados.
-trabalho: main.c item.c item.h
-	$(CC) $(CPPFLAGS) $(CFLAGS) main.c item.c $(LDFLAGS) -o $@
+trabalho: src/main.c $(FONTES) $(HEADERS)
+	$(CC) $(CPPFLAGS) $(CFLAGS) $< $(FONTES) $(LDFLAGS) -o $@
 
-testes/test_item: testes/test_item.c item.c item.h arvore.h
-	$(CC) $(CPPFLAGS) $(CFLAGS) -I. testes/test_item.c item.c $(LDFLAGS) -o $@
+$(TESTES): %: %.c $(FONTES) $(HEADERS)
+	$(CC) $(CPPFLAGS) $(CFLAGS) $< $(FONTES) $(LDFLAGS) -o $@
 
-test: testes/test_item
+test: $(TESTES)
 	./testes/test_item
+	./testes/test_leitor
+
+test-bases: testes/test_leitor
+	./testes/test_leitor --bases
 
 clean:
-	$(RM) trabalho testes/test_item
+	$(RM) trabalho $(TESTES)
