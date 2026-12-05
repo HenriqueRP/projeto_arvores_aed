@@ -37,7 +37,7 @@ static const char *tipo(const Indice *idx) {
  * bytes anteriores, incluindo os marcadores de filhos vazios. */
 bool indice_salvar(FILE *arquivo, const char *base, const Indice *idx) {
     Fluxo f = {arquivo, INICIO_FNV};
-    if (!escrever_texto(&f, "AED1") || !escrever_texto(&f, "abb") ||
+    if (!escrever_texto(&f, "AED1") || !escrever_texto(&f, arvore_nome(idx->arvore)) ||
         !escrever_texto(&f, base) || !escrever_texto(&f, idx->coluna) ||
         !escrever_texto(&f, tipo(idx))) return false;
     uint64_t valores[CAMPOS];
@@ -60,7 +60,12 @@ static bool conferir(Fluxo *f, const char *esperado) {
  * libera tudo o que já tiver sido carregado. */
 bool indice_carregar(FILE *arquivo, const char *base, const char *csv, Indice *idx) {
     Fluxo f = {arquivo, INICIO_FNV};
-    if (!conferir(&f, "AED1") || !conferir(&f, "abb") || !conferir(&f, base))
+    if (!conferir(&f, "AED1")) return false;
+    char *nome = ler_texto(&f);
+    ArvoreTipo estrutura;
+    bool conhecida = arvore_tipo(nome, &estrutura);
+    free(nome);
+    if (!conhecida || !conferir(&f, base))
         return false;
     idx->coluna = ler_texto(&f);
     idx->leitor = leitor_abrir(base, csv, idx->coluna);
@@ -71,7 +76,7 @@ bool indice_carregar(FILE *arquivo, const char *base, const char *csv, Indice *i
     for (size_t i = 0; i < CAMPOS; i++) {
         if (!ler_numero(&f, &salvo) || salvo != valores[i]) return false;
     }
-    idx->arvore = arvore_criar(ARVORE_ABB, leitor_comparador(idx->leitor));
+    idx->arvore = arvore_criar(estrutura, leitor_comparador(idx->leitor));
     if (!idx->arvore || !arvore_restaurar(idx->arvore, &f, idx->original.st_size))
         return false;
     uint64_t esperado = f.assinatura;

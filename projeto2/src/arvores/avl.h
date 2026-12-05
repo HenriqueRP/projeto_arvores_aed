@@ -1,15 +1,8 @@
 #ifndef AVL_H
 #define AVL_H
+#include "balanceada.h"
 
-#include <stdbool.h>
-#include "item.h"
-
-typedef struct avl_ AVL;
-
-AVL *avl_criar(void);
-bool avl_adicionar(AVL *avl, ITEM *item);
-void avl_pre_order(AVL *avl);
-void avl_buscar_altura(AVL *avl, int x);
-void avl_apagar(AVL **avl);
-
+/* TAD interno. A interface pública fica em arvore.h. */
+typedef struct { Balanceada base; } AVL;
+bool avl_adicionar(AVL *avl, const char *chave, uint64_t offset);
 #endif

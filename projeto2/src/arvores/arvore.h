@@ -3,7 +3,7 @@
 
 #include "item.h"
 
-/* Contrato dos adaptadores das três árvores. As implementações entram
+/* Contrato dos adaptadores das três árvores. Os TADs foram integrados
  * nas etapas 3 e 5. Cada TAD mantém seus próprios nós e regras. */
 typedef struct arvore_ ARVORE;
 typedef enum { ARVORE_ABB, ARVORE_AVL, ARVORE_RUBRO_NEGRA } ArvoreTipo;
@@ -45,4 +45,6 @@ void arvore_apagar(ARVORE **arvore);
 #include "formato.h"
 bool arvore_salvar(const ARVORE *a, Fluxo *f);
 bool arvore_restaurar(ARVORE *a, Fluxo *f, uint64_t tamanho);
+bool arvore_tipo(const char *nome, ArvoreTipo *tipo);
+const char *arvore_nome(const ARVORE *a);
 #endif

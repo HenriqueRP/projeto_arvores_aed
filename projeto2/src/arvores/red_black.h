@@ -1,14 +1,8 @@
-#ifndef RBT_H
-#define RBT_H
+#ifndef RED_BLACK_H
+#define RED_BLACK_H
+#include "balanceada.h"
 
-#include <stdbool.h>
-#include "item.h"
-
-typedef struct redblack RBT;
-
-RBT *arvore_rb_criar(void);
-bool arvore_rb_adicionar(RBT *tree, ITEM *item);
-void arvore_rb_buscar(RBT *tree, int x);
-void arvore_rb_apagar(RBT **tree);
-
+/* A rubro-negra mantém as ligações vermelhas à esquerda. */
+typedef struct { Balanceada base; } RBT;
+bool arvore_rb_adicionar(RBT *rb, const char *chave, uint64_t offset);
 #endif

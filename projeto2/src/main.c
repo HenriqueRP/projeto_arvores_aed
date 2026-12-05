@@ -9,13 +9,14 @@
 
 typedef struct {
     const char *base, *arquivo, *coluna, *indice, *consulta, *saida;
+    ArvoreTipo estrutura;
     uint64_t limite;
 } Opcoes;
 
 /* A ajuda deixa claro o que acontece com o índice ao sair. */
 static void ajuda(FILE *saida) {
     fputs("./trabalho --mode index --reader nasa|ancine --input base.csv "
-          "--tree abb --key coluna [--index arvore.idx] [--limit N]\n"
+          "--tree abb|avl|rubro_negra --key coluna [--index arvore.idx] [--limit N]\n"
           "./trabalho --mode search --reader nasa|ancine --input base.csv "
           "--index arvore.idx --query consultas.txt --output resultado.csv\n"
           "Sem --index na construção, a árvore fica só em memória.\n", saida);
@@ -54,7 +55,7 @@ static bool ler_opcoes(int argc, char **argv, Opcoes *op) {
                op->saida && !tipo && !op->coluna && !limite;
     }
     return !op->saida && !op->consulta && modo && strcmp(modo, "index") == 0 &&
-           tipo && strcmp(tipo, "abb") == 0 &&
+           arvore_tipo(tipo, &op->estrutura) &&
            op->base && op->arquivo && op->coluna;
 }
 
@@ -126,7 +127,7 @@ static bool publicar(const Opcoes *op, Indice *idx, FILE *consulta, MedidasBusca
 }
 
 /* Medimos a construção antes de abrir o arquivo de índice. Assim
- * o custo de gravar em disco aparece separado do custo da ABB. */
+ * o custo de gravar em disco aparece separado do custo da árvore. */
 static bool indexar(const Opcoes *op) {
     Indice idx = {0};
     if (stat(op->arquivo, &idx.original) != 0) {
@@ -135,7 +136,7 @@ static bool indexar(const Opcoes *op) {
     }
     idx.coluna = strdup(op->coluna);
     idx.leitor = leitor_abrir(op->base, op->arquivo, op->coluna);
-    idx.arvore = arvore_criar(ARVORE_ABB, leitor_comparador(idx.leitor));
+    idx.arvore = arvore_criar(op->estrutura, leitor_comparador(idx.leitor));
     uint64_t lidos = 0;
     ArvoreMetricas m;
     double inicio = agora_ms();
@@ -145,13 +146,14 @@ static bool indexar(const Opcoes *op) {
               arvore_metricas(idx.arvore, &m);
     double construida = agora_ms();
     if (ok && op->indice) ok = publicar(op, &idx, NULL, NULL);
+    const char *nome = arvore_nome(idx.arvore);
     double salvar = op->indice ? agora_ms() - construida : 0;
     indice_fechar(&idx);
     if (!ok) {
         fputs("Falha na indexação. Confira a base, a coluna e o destino.\n", stderr);
         return false;
     }
-    printf("STATUS=OK\nTREE=abb\nKEY=%s\n", op->coluna);
+    printf("STATUS=OK\nTREE=%s\nKEY=%s\n", nome, op->coluna);
     printf("INPUT_RECORDS=%" PRIu64 "\nINDEXED_RECORDS=%" PRIu64 "\n",
            lidos, m.registros_indexados);
     printf("DISTINCT_KEYS=%" PRIu64 "\nTREE_HEIGHT=%" PRId64 "\n",
