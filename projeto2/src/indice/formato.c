@@ -52,3 +52,41 @@ char *ler_texto(Fluxo *f) {
     for (ssize_t i = 0; i < n; i++) atualizar(f, texto[i]);
     return texto;
 }
+
+/* Cada nó começa com a marca de presença e sua altura ou cor. */
+bool gravar_item(Fluxo *f, const ITEM *item, uint64_t metadado) {
+    size_t n = item_quantidade_offsets(item);
+    if (!escrever_numero(f, 1) || !escrever_numero(f, metadado) ||
+        !escrever_texto(f, item_chave(item)) ||
+        !escrever_numero(f, n)) return false;
+    for (size_t i = 0; i < n; i++) {
+        uint64_t pos;
+        if (!item_offset(item, i, &pos) || !escrever_numero(f, pos))
+            return false;
+    }
+    return true;
+}
+
+/* O CSV foi lido em ordem. Para a mesma chave, cada posição deve
+ * avançar e continuar dentro do arquivo. */
+ITEM *ler_item(Fluxo *f, uint64_t tamanho) {
+    uint64_t n, anterior = 0;
+    char *chave = ler_texto(f);
+    ITEM *item = NULL;
+    if (chave && ler_numero(f, &n) && n <= tamanho) {
+        for (uint64_t i = 0; i < n; i++) {
+            uint64_t pos;
+            if (!ler_numero(f, &pos) || pos <= anterior || pos >= tamanho) {
+                item_apagar(&item);
+                break;
+            }
+            if (!i) item = item_criar(chave, pos);
+            else if (!item_adicionar_offset(item, pos)) item_apagar(&item);
+            if (!item) break;
+            anterior = pos;
+        }
+    }
+    free(chave);
+    return item;
+}
+

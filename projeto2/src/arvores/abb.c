@@ -142,16 +142,7 @@ void abb_apagar(ABB **abb) {
  * de um filho único. O segundo número reserva os dados de balanceamento. */
 static bool gravar_no(Fluxo *f, const NO *no) {
     if (!no) return escrever_numero(f, 0);
-    size_t n = item_quantidade_offsets(no->item);
-    if (!escrever_numero(f, 1) || !escrever_numero(f, 0) ||
-        !escrever_texto(f, item_chave(no->item)) ||
-        !escrever_numero(f, n)) return false;
-    for (size_t i = 0; i < n; i++) {
-        uint64_t pos;
-        if (!item_offset(no->item, i, &pos) || !escrever_numero(f, pos))
-            return false;
-    }
-    return true;
+    return gravar_item(f, no->item, 0);
 }
 
 /* Quando terminamos um ramo, subimos até encontrar um lado direito
@@ -180,29 +171,6 @@ bool abb_salvar(const ABB *abb, Fluxo *f) {
         if (!gravar_no(f, *ramo)) return false;
     }
     return true;
-}
-
-/* O CSV foi lido em ordem. Para a mesma chave, cada posição deve
- * avançar e continuar dentro do arquivo. */
-static ITEM *ler_item(Fluxo *f, uint64_t tamanho) {
-    uint64_t n, anterior = 0;
-    char *chave = ler_texto(f);
-    ITEM *item = NULL;
-    if (chave && ler_numero(f, &n) && n <= tamanho) {
-        for (uint64_t i = 0; i < n; i++) {
-            uint64_t pos;
-            if (!ler_numero(f, &pos) || pos <= anterior || pos >= tamanho) {
-                item_apagar(&item);
-                break;
-            }
-            if (!i) item = item_criar(chave, pos);
-            else if (!item_adicionar_offset(item, pos)) item_apagar(&item);
-            if (!item) break;
-            anterior = pos;
-        }
-    }
-    free(chave);
-    return item;
 }
 
 /* Ligamos cada nó diretamente na posição indicada pelo arquivo.

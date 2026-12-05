@@ -15,4 +15,7 @@ bool escrever_numero(Fluxo *f, uint64_t valor);
 bool ler_numero(Fluxo *f, uint64_t *valor);
 bool escrever_texto(Fluxo *f, const char *texto);
 char *ler_texto(Fluxo *f);
+#include "item.h"
+bool gravar_item(Fluxo *f, const ITEM *item, uint64_t metadado);
+ITEM *ler_item(Fluxo *f, uint64_t tamanho);
 #endif
